@@ -12,27 +12,27 @@
 * versions of ColdFusion has not been done.
 *
 * Sentry SDK Documentation
-* https://docs.sentry.io/clientdev/
+* https://develop.sentry.dev/sdk/
 *
 */
-component displayname="sentry" output="false" accessors="true"{
+component displayname="Sentry" output="false" accessors="true"{
 
 	property name="environment" type="string";
 	property name="levels" type="array";
 	property name="logger" type="string" default="sentry-cfml";
 	property name="platform" type="string" default="cfml";
 	property name="release" type="string";
-	property name="privateKey";
-	property name="projectID";
-	property name="publicKey";
-	property name="version" type="string" default="1.0.0" hint="sentry-cfml version";
+	property name="privateKey" type="string" hint="Private Key for your Sentry Account";
+	property name="projectID" type="numeric" hint="Project ID for your Sentry Account";
+	property name="publicKey" type="string" hint="Public Key for your Sentry Account";
+	property name="version" type="string" default="1.1.0" hint="sentry-cfml version";
 	property name="sentryUrl" type="string" default="https://sentry.io";
 	property name="sentryVersion" type="string" default="7";
 	property name="serverName" type="string";
 
 	/**
 	* @release The release version of the application.
-	* @environment The environment name, such as â€˜productionâ€™ or â€˜stagingâ€™.
+	* @environment The environment name, such as ‘production’ or ‘staging’.
 	* @DSN A DSN string to connect to Sentry's API, the values can also be passed as individual arguments
 	* @publicKey The Public Key for your Sentry Account
 	* @privateKey The Private Key for your Sentry Account
@@ -40,27 +40,27 @@ component displayname="sentry" output="false" accessors="true"{
 	* @sentryUrl The Sentry API url which defaults to https://sentry.io
 	* @serverName The name of the server, defaults to cgi.server_name
 	*/
-	function init(
+	public Sentry function init(
 		required string release,
 		required string environment,
-		string DSN,
-		string publicKey,
-		string privateKey,
-		numeric projectID,
-		string sentryUrl,
+		string DSN = "",
+		string publicKey = "",
+		string privateKey = "",
+		numeric projectID = 0,
+		string sentryUrl = "",
 		string serverName = cgi.server_name
 	) {
+		// set required key
+		setPrivateKey(arguments.privateKey);
 		// set keys via DSN or arguments
-		if (structKeyExists(arguments,"DSN") && len(trim(arguments.DSN))){
+		if ( len(trim(arguments.DSN))){
 			parseDSN(arguments.DSN);
 		}
 		else if (
-			( structKeyExists(arguments,"publicKey") && len(trim(arguments.publicKey)) ) &&
-			( structKeyExists(arguments,"privateKey") && len(trim(arguments.privateKey)) ) &&
-			( structKeyExists(arguments,"projectID") && len(trim(arguments.projectID)) )
+			( len(trim(arguments.publicKey)) ) &&
+			( arguments.projectID > 0 )
 		) {
 			setPublicKey(arguments.publicKey);
-			setPrivateKey(arguments.privateKey);
 			setProjectID(arguments.projectID);
 		}
 		else {
@@ -74,46 +74,67 @@ component displayname="sentry" output="false" accessors="true"{
 		// set optional
 		setServerName(arguments.serverName);
 		// overwrite defaults
-		if ( structKeyExists(arguments,"sentryUrl") && len(trim(arguments.sentryUrl)) )
+		if ( len(trim(arguments.sentryUrl)) )
 			setSentryUrl(arguments.sentryUrl);
+
+		return this;
 	}
 
 	/**
-	* Parses a valid Legacy Sentry DSN
-	* {PROTOCOL}://{PUBLIC_KEY}:{SECRET_KEY}@{HOST}/{PATH}{PROJECT_ID}
-	* https://docs.sentry.io/clientdev/overview/#parsing-the-dsn
-	*/
-	private void function parseDSN(required string DSN) {
-		var pattern = "^(?:(\w+):)?\/\/(\w+):(\w+)?@([\w\.-]+)\/(.*)";
-		var result 	= reFind(pattern,arguments.DSN,1,true);
+	 * Parses a valid Sentry DSN with and without the secret key.
+	 * {PROTOCOL}://{PUBLIC_KEY}:{SECRET_KEY}@{HOST}{PATH}/{PROJECT_ID}
+	 * https://develop.sentry.dev/sdk/overview/#parsing-the-dsn
+	 */
+	private void function parseDSN( required string DSN ){
+		var pattern  = "^(?:(\w+):)?\/\/(\w+):?(\w+)?@([\w\.\-:]+)\/(.*)";
+		var result   = reFind( pattern, arguments.DSN, 1, true );
 		var segments = [];
 
-		for(var i=2; i LTE ArrayLen(result.pos); i++){
-			segments.append(mid(arguments.DSN, result.pos[i], result.len[i]));
-		}		
-
-		if (compare(segments.len(),5)){
-			throw(message="Error parsing DSN");
+		for ( var i = 2; i LTE arrayLen( result.pos ); i++ ) {
+			// If the secret key is ommitted, the capture group will have a pos and len of 0
+			if ( result.len[ i ] ) {
+				segments.append(
+					mid(
+						arguments.DSN,
+						result.pos[ i ],
+						result.len[ i ]
+					)
+				);
+			}
 		}
 
-
-		// set the properties
-		else {
-			setSentryUrl(segments[1] & "://" & segments[4]);
-			setPublicKey(segments[2]);
-			setPrivateKey(segments[3]);
-			setProjectID(segments[5]);
+		if ( segments.len() == 4 ) {
+			setSentryUrl( segments[ 1 ] & "://" & segments[ 3 ] );
+			setPublicKey( segments[ 2 ] );
+			setProjectID( segments[ 4 ] );
+		} else if ( segments.len() == 5 ) {
+			// Legacy DSN has a protocol, public key, private key, host and project ID
+			setSentryUrl( segments[ 1 ] & "://" & segments[ 4 ] );
+			setPublicKey( segments[ 2 ] );
+			setPrivateKey( segments[ 3 ] );
+			setProjectID( segments[ 5 ] );
+		} else {
+			throw( message = "Error parsing Sentry DSN" );
 		}
 	}
 
 	/**
-	* Validates that a correct level was set for a capture
-	* The allowed levels are:
-	* 	"fatal","error","warning","info","debug"
-	*/
-	private void function validateLevel(required string level) {
-		if(!getLevels().find(arguments.level))
-			throw(message="Error Type must be one of the following : " & getLevels().toString());
+	 * Validates that a correct level was set for a capture
+	 * The allowed levels are:
+	 * 	"fatal","error","warning","info","debug"
+	 * if you pass "warn", we'll switch it to "warning"
+	 */
+	private string function validateLevel( required string level ){
+		if ( arguments.level == "warn" ) {
+			arguments.level = "warning";
+		}
+
+		if ( !getLevels().findNoCase( arguments.level ) ) {
+			throw(
+				message = "Error Type [#arguments.level#] is invalid. Must be one of the following : " & getLevels().toString()
+			);
+		}
+		return lCase( arguments.level );
 	}
 
 	/**
@@ -128,11 +149,11 @@ component displayname="sentry" output="false" accessors="true"{
 	* @useThread Option to send post to Sentry in its own thread
 	* @userInfo Optional Struct that gets passed to the Sentry User Interface
 	*/
-	public any function captureMessage(
+	public void function captureMessage(
 		required string message,
 		string level = "info",
 		string path = "",
-		array params,
+		array params = [],
 		any cgiVars = cgi,
 		boolean useThread = false,
 		struct userInfo = {}
@@ -152,7 +173,7 @@ component displayname="sentry" output="false" accessors="true"{
 			}
 		};
 
-		if(structKeyExists(arguments,"params"))
+		if( arrayLen(arguments.params) > 0)
 			sentryMessage["sentry.interfaces.Message"]["params"] = arguments.params;
 
 		capture(
@@ -178,17 +199,18 @@ component displayname="sentry" output="false" accessors="true"{
 	* @useThread Option to send post to Sentry in its own thread
 	* @userInfo Optional Struct that gets passed to the Sentry User Interface	*
 	*/
-	public any function captureException(
+	public void function captureException(
 		required any exception,
 		string level = "error",
 		string path = "",
 		boolean oneLineStackTrace = false,
-		boolean showJavaStackTrace = false,
+		boolean showJavaStackTrace = true,
 		boolean removeTabsOnJavaStackTrace = false,
-		any additionalData,
+		struct additionalData = {},
 		any cgiVars = cgi,
 		boolean useThread = false,
-		struct userInfo = {}
+		struct userInfo = {},
+		struct tags = {}
 	) {
 		var sentryException 		= {};
 		var sentryExceptionExtra 	= {};
@@ -198,17 +220,23 @@ component displayname="sentry" output="false" accessors="true"{
 		var tagContext 				= arguments.exception.TagContext;
 		var i 						= 1;
 		var st 						= "";
-
 		validateLevel(arguments.level);
 
 		/*
 		* CORE AND OPTIONAL ATTRIBUTES
-		* https://docs.sentry.io/clientdev/attributes/
+		* https://develop.sentry.dev/sdk/data-model/event-payloads/
+		* https://develop.sentry.dev/sdk/data-model/event-payloads/exception/#attributes
+		* https://develop.sentry.dev/sdk/data-model/event-payloads/message/
 		*/
 		sentryException = {
-			"message" 	: arguments.exception.message & " " & arguments.exception.detail,
+			"message" 	: Trim(arguments.exception.message & " " & arguments.exception.detail),
 			"level" 	: arguments.level,
-			"culprit" 	: arguments.exception.message
+			"transaction" 	: Left(cgi.SCRIPT_NAME, 200),
+			"exception" : {
+				"value" : Trim(arguments.exception.message & " " & arguments.exception.detail),
+				"type" 	: arguments.exception.type & " Error",
+				"stacktrace": {	}
+			}
 		};
 
 		if (arguments.showJavaStackTrace){
@@ -218,74 +246,72 @@ component displayname="sentry" output="false" accessors="true"{
 			sentryExceptionExtra["Java StackTrace"] = listToArray(st,chr(10));
 		}
 
-		if (!isNull(arguments.additionalData))
-			sentryExceptionExtra["Additional Data"] = arguments.additionalData;
+		if ( StructCount(arguments.additionalData) > 0 ) {
+			sentryExceptionExtra.append(arguments.additionalData);
+		}
 
 		if (structCount(sentryExceptionExtra))
 			sentryException["extra"] = sentryExceptionExtra;
+		if (structCount(arguments.tags))
+			sentryException["tags"] = arguments.tags;
 
-		/*
-		* EXCEPTION INTERFACE
-		* https://docs.sentry.io/clientdev/interfaces/exception/
-		*/
-		sentryException["sentry.interfaces.Exception"] = {
-			"value" : arguments.exception.message & " " & arguments.exception.detail,
-			"type" 	: arguments.exception.type & " Error"
-		};
 
 		/*
 		* STACKTRACE INTERFACE
-		* https://docs.sentry.io/clientdev/interfaces/stacktrace/
+		* https://develop.sentry.dev/sdk/data-model/event-payloads/stacktrace/
 		*/
 		if (arguments.oneLineStackTrace)
 			tagContext = [tagContext[1]];
 
-		sentryException["sentry.interfaces.Stacktrace"] = {
-			"frames" : []
-		};
-
-		for (i=1; i <= arrayLen(tagContext); i++) {
-			if (compareNoCase(tagContext[i]["TEMPLATE"],currentTemplate)) {
-				fileArray = [];
-				if (fileExists(tagContext[i]["TEMPLATE"])) {
-					file = fileOpen(tagContext[i]["TEMPLATE"], "read");
-					while (!fileIsEOF(file))
-						arrayAppend(fileArray, fileReadLine(file));
-					fileClose(file);
-				}
-				currentTemplate = tagContext[i]["TEMPLATE"];
-			}
-
-			sentryException["sentry.interfaces.Stacktrace"]["frames"][i] = {
-				"abs_path" 	= tagContext[i]["TEMPLATE"],
-				"filename" 	= tagContext[i]["TEMPLATE"],
-				"lineno" 	= tagContext[i]["LINE"]
+		sentryException["exception"]["stacktrace"]["frames"] = tagContext.reverse().map( function( k, v ) {
+			var ret = {
+				"abs_path" 	= k["TEMPLATE"],
+				"filename" 	= Replace(k["TEMPLATE"], ExpandPath("/") ,"/"),
+				"lineno" 	= k["LINE"]
 			};
 
-			// The name of the function being called
-			if (i == 1)
-				sentryException["sentry.interfaces.Stacktrace"]["frames"][i]["function"] = "column #tagContext[i]["COLUMN"]#";
-			else
-				sentryException["sentry.interfaces.Stacktrace"]["frames"][i]["function"] = tagContext[i]["ID"];
+		// The name of the function being called
+			if ( k["ID"] != "??" ) {
+				ret["function"] = k["ID"];
+			} 
+			if ( k["COLUMN"] > 0 ) {
+				ret["colno"] = k["COLUMN"];
+			}
+		// skip source code reading if codePrintPlain is present
+			if (structKeyExists(k, "codePrintPlain")) {
+				ret["context_line"] = k["codePrintPlain"];
+			} else {
+				if (compareNoCase(k["TEMPLATE"],currentTemplate)) {
+					fileArray = [];
+					if (fileExists(k["TEMPLATE"])) {
+						file = fileOpen(k["TEMPLATE"], "read");
+						while (!fileIsEOF(file))
+							arrayAppend(fileArray, fileReadLine(file));
+						fileClose(file);
+					}
+					currentTemplate = k["TEMPLATE"];
+				}
+				if (arrayLen(fileArray)) {
+					// for source code rendering
+					ret["pre_context"] = [];
+					for ( var a = 5; a >= 1; a-- ) {
+						if ( k["LINE"] - a >= 1 ) {
+							ret["pre_context"].append(fileArray[k["LINE"]-a]);
+						}
+					}
+					ret["context_line"] = fileArray[k["LINE"]];
 
-			// for source code rendering
-			sentryException["sentry.interfaces.Stacktrace"]["frames"][i]["pre_context"] = [];
-			if (tagContext[i]["LINE"]-3 >= 1)
-				sentryException["sentry.interfaces.Stacktrace"]["frames"][i]["pre_context"][1] = fileArray[tagContext[i]["LINE"]-3];
-			if (tagContext[i]["LINE"]-2 >= 1)
-				sentryException["sentry.interfaces.Stacktrace"]["frames"][i]["pre_context"][1] = fileArray[tagContext[i]["LINE"]-2];
-			if (tagContext[i]["LINE"]-1 >= 1)
-				sentryException["sentry.interfaces.Stacktrace"]["frames"][i]["pre_context"][2] = fileArray[tagContext[i]["LINE"]-1];
-			if (arrayLen(fileArray))
-				sentryException["sentry.interfaces.Stacktrace"]["frames"][i]["context_line"] = fileArray[tagContext[i]["LINE"]];
-
-			sentryException["sentry.interfaces.Stacktrace"]["frames"][i]["post_context"] = [];
-			if (arrayLen(fileArray) >= tagContext[i]["LINE"]+1)
-				sentryException["sentry.interfaces.Stacktrace"]["frames"][i]["post_context"][1] = fileArray[tagContext[i]["LINE"]+1];
-			if (arrayLen(fileArray) >= tagContext[i]["LINE"]+2)
-				sentryException["sentry.interfaces.Stacktrace"]["frames"][i]["post_context"][2] = fileArray[tagContext[i]["LINE"]+2];
-		}
-
+					ret["post_context"] = [];
+					for ( var a = 1; a <= 5; a++ ) {
+						if (arrayLen(fileArray) >= k["LINE"]+a) {
+							ret["post_context"].append(fileArray[k["LINE"]+a]);
+						}
+					}
+				}
+			}
+			return ret;
+		});
+		
 		capture(
 			captureStruct 	: sentryException,
 			path 			: arguments.path,
@@ -329,7 +355,7 @@ component displayname="sentry" output="false" accessors="true"{
 
 		/*
 		* User interface
-		* https://docs.sentry.io/clientdev/interfaces/user/
+		* https://develop.sentry.dev/sdk/data-model/event-payloads/user/
 		*
 		* {
 		*     "id" : "unique_id"
@@ -348,19 +374,22 @@ component displayname="sentry" output="false" accessors="true"{
 		if (!len(arguments.path))
 			arguments.path = "http" & (arguments.cgiVars.server_port_secure ? "s" : "") & "://" & arguments.cgiVars.server_name & arguments.cgiVars.script_name;
 
-		// HTTP interface
-		// https://docs.sentry.io/clientdev/interfaces/http/
+		// Request interface
+		// https://develop.sentry.dev/sdk/data-model/event-payloads/request/
 		arguments.captureStruct["sentry.interfaces.Http"] = {
 			"sessions" 		: isDefined('session') ? session : {},
 			"url" 			: arguments.path,
 			"method" 		: arguments.cgiVars.request_method,
-			"data" 			: form,
 			"query_string" 	: arguments.cgiVars.query_string,
 			"cookies" 		: cookie,
-			"env" 			: arguments.cgiVars,
+			"env" 			: arguments.cgiVars.filter(function (k,v) {
+				return v != "" && k != "http_cookie"
+			}),
 			"headers" 		: httpRequestData.headers
 		};
-
+		if ( StructCount(form) >0 ) {
+			arguments.captureStruct["sentry.interfaces.Http"]["data"] = form;
+		}
 		// encode data
 		jsonCapture = jsonEncode(arguments.captureStruct);
 		// prepare header
@@ -388,19 +417,23 @@ component displayname="sentry" output="false" accessors="true"{
 		required string json
 	) {
 		var http = {};
-		// send to sentry via REST API Call
-		cfhttp(
-			url 	: getSentryUrl() & "/api/store/",
-			method 	: "post",
-			timeout : "2",
-			result 	: "http"
-		){
-			cfhttpparam(type="header",name="X-Sentry-Auth",value=arguments.header);
-			cfhttpparam(type="body",value=arguments.json);
-		}
+		try {
+			// send to sentry via REST API Call
+			cfhttp(
+				url 	: getSentryUrl() & "/api/store/",
+				method 	: "post",
+				timeout : "2",
+				result 	: "http"
+			){
+				cfhttpparam(type="header",name="X-Sentry-Auth",value=arguments.header);
+				cfhttpparam(type="body",value=arguments.json);
+			}
 
-		// TODO : Honor Sentryâ€™s HTTP 429 Retry-After header any other errors
-		if (!find("200",http.statuscode)){
+			// TODO : Honor Sentry’s HTTP 429 Retry-After header any other errors
+			if (!find("200",http.statuscode)){
+			}
+		} catch (any e) {
+			// If we can't post to Sentry, we don't want to throw an error
 		}
 	}
 
@@ -470,7 +503,7 @@ component displayname="sentry" output="false" accessors="true"{
 			dJSONString = createObject("java","java.lang.StringBuffer").init("");
 			arKeys 		= structKeyArray(_data);
 			for (i = 1; i <= arrayLen(arKeys); i++){
-				tempVal = jsonEncode( _data[ arKeys[i] ], arguments.queryFormat, arguments.queryKeyCase, arguments.stringNumbers, arguments.formatDates, arguments.columnListFormat );
+				tempVal = jsonEncode( _data[ arKeys[i] ], arguments.queryFormat, arguments.queryKeyCase, arKeys[i] == "cookies" || arguments.stringNumbers, arguments.formatDates, arguments.columnListFormat );
 
 				if (len(dJSONString.toString()))
 					dJSONString.append(',"' & arKeys[i] & '":' & tempVal);

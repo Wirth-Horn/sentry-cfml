@@ -30,9 +30,8 @@ function onApplicationStart(){
     application.sentry = new path.to.sentry(
         release     : "release-number-of-your-application",
         environment : "production|staging|etc",
-        publicKey   : "your-public-key",
-        privateKey  : "your-private-key",
-        projectID   : "your-project-id"
+        dsn         : "{PROTOCOL}://{PUBLIC_KEY}@{HOST}/{PATH}{PROJECT_ID}",
+        privateKey  : "your-private-key"
     );
 
     return true;
@@ -42,13 +41,8 @@ function onApplicationStart(){
 ## Using in your Application
 Add to the onError() function to use for application wide errors.
  ```javascript
-function onError(
-    exception,
-    eventName
-){
-    application.sentry.captureException(
-        exception : arguments.exception
-    );
+function onError(any exception, string eventName){
+    application.sentry.captureException(exception : arguments.exception);
 }
 ```
 

@@ -25,7 +25,7 @@ component displayname="Sentry" output="false" accessors="true"{
 	property name="privateKey" type="string" hint="Private Key for your Sentry Account";
 	property name="projectID" type="numeric" hint="Project ID for your Sentry Account";
 	property name="publicKey" type="string" hint="Public Key for your Sentry Account";
-	property name="version" type="string" default="1.1.0" hint="sentry-cfml version";
+	property name="version" type="string" default="1.1.1" hint="sentry-cfml version";
 	property name="sentryUrl" type="string" default="https://sentry.io";
 	property name="sentryVersion" type="string" default="7";
 	property name="serverName" type="string";
@@ -50,7 +50,7 @@ component displayname="Sentry" output="false" accessors="true"{
 		string sentryUrl = "",
 		string serverName = cgi.server_name
 	) {
-		// set required key
+		// set optional key
 		setPrivateKey(arguments.privateKey);
 		// set keys via DSN or arguments
 		if ( len(trim(arguments.DSN))){
@@ -342,6 +342,7 @@ component displayname="Sentry" output="false" accessors="true"{
 		var header 			= "";
 		var timeVars 		= getTimeVars();
 		var httpRequestData = getHTTPRequestData();
+		var sentry_secret 	= "";
 
 		// Add global metadata
 		arguments.captureStruct["event_id"] 	= lcase(replace(createUUID(), "-", "", "all"));
@@ -393,7 +394,11 @@ component displayname="Sentry" output="false" accessors="true"{
 		// encode data
 		jsonCapture = jsonEncode(arguments.captureStruct);
 		// prepare header
-		header = "Sentry sentry_version=#getSentryVersion()#, sentry_timestamp=#timeVars.time#, sentry_key=#getPublicKey()#, sentry_secret=#getPrivateKey()#, sentry_client=#getLogger()#/#getVersion()#";
+		if (len(trim(getPrivateKey()))) {
+			// If we have a private key, we need to sign the message
+			sentry_secret = ", sentry_secret=" & getPrivateKey();
+		}	
+		header = "Sentry sentry_version=#getSentryVersion()#, sentry_timestamp=#timeVars.time#, sentry_key=#getPublicKey()#, sentry_client=#getLogger()#/#getVersion()#" & sentry_secret;
 		// post message
 		if (arguments.useThread){
 			cfthread(
